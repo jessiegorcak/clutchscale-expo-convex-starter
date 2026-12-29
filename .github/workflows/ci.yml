@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    name: Lint, Typecheck & Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck (app + Convex functions)
+        run: npm run typecheck
+
+      - name: Validate Expo config & EAS config
+        run: |
+          npx expo config --type public > /dev/null
+          node -e "JSON.parse(require('fs').readFileSync('eas.json','utf8'))"
+
+      - name: Export web build (incl. /api/health)
+        run: npm run build
+
+      - name: Export iOS & Android bundles
+        run: |
+          npx expo export --platform ios --output-dir dist-ios
+          npx expo export --platform android --output-dir dist-android
+
+      - name: Smoke test /api/health
+        run: |
+          npx expo serve dist --port 3100 &
+          for i in $(seq 1 30); do curl -sf http://localhost:3100/api/health && break; sleep 1; done
+          curl -sf http://localhost:3100/api/health | grep -q '"ok":true'
+          curl -sf -o /dev/null http://localhost:3100/
+          curl -sf -o /dev/null http://localhost:3100/admin
